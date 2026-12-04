@@ -23,6 +23,9 @@
   let R = Math.random, curSeed = 1, lastW = 0, lastH = 0;
   let bg = null, bgKey = '', isl = null, islSig = '', fieldSig = '', field = null, fw = 0, fh = 0;
   let E = null, frameCount = 0;
+  // diagnostics: on the desktop the page reports to the host log (host.log) and shows a small hint when no photo can be loaded
+  const stats = { ok: 0, fail: 0, at: 0, summarized: false, hint: false };
+  function diag(m) { try { if (WALL && window.chrome && window.chrome.webview) window.chrome.webview.postMessage('log|PhotoSea: ' + m); } catch (e) { } }
   const CELL = 8;
 
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -76,7 +79,12 @@
   function pump() {
     while (active < 3 && queue.length) {
       const url = queue.shift(); active++;
-      loadThumb(url).then(t => { if (t) thumbs.set(url, t); else failed.add(url); }, () => failed.add(url))
+      loadThumb(url).then(t => {
+        if (t) { thumbs.set(url, t); if (++stats.ok === 1) diag('first photo loaded: ' + url); stats.hint = false; } else { failed.add(url); stats.fail++; }
+      }, err => {
+        failed.add(url);
+        if (++stats.fail <= 5) diag('could not load ' + url + ' (' + (err && err.message) + ')');
+      })
         .then(() => { active--; loading.delete(url); pump(); });
     }
   }
@@ -307,6 +315,8 @@
       const s = nb + '|' + nv + '|' + nf.length + '|' + (nf[0] || '') + '|' + (nf[nf.length - 1] || '') + '|' + (nf[nf.length >> 1] || '');
       if (s === sig) return;
       sig = s; files = nf; base = nb; ver = nv; deck = [];
+      stats.ok = 0; stats.fail = 0; stats.at = performance.now(); stats.summarized = false; stats.hint = false;
+      diag('photo list received: ' + nf.length + ' files, base ' + nb + (nf.length ? ', first ' + nf[0] : ''));
       thumbs.clear(); failed.clear(); loading.clear(); queue.length = 0; sprites = new Map();
       if (E) { for (const p of parts) respawn(p, E, true); }      // everything comes back with the new photos
     },
@@ -379,6 +389,18 @@
       }
       ctx.globalAlpha = 1; ctx.setTransform(S, 0, 0, S, 0, 0);
       drawIslands(ctx, env);
+      if (files.length && !stats.summarized && performance.now() - stats.at > 8000) {
+        stats.summarized = true;
+        diag('after 8 s: ' + stats.ok + ' loaded, ' + stats.fail + ' failed, ' + queue.length + ' waiting');
+        if (stats.ok === 0 && stats.fail > 0) stats.hint = true;
+      }
+      if (stats.hint) {
+        ctx.font = '600 14px Segoe UI, sans-serif'; ctx.textBaseline = 'middle';
+        const msg = 'Photo Sea: your photos could not be loaded. Showing sample pictures. See host.log';
+        const w = ctx.measureText(msg).width + 24, y = H - TASKBAR - 30;
+        ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(110, y - 14, w, 28);
+        ctx.fillStyle = '#fff'; ctx.fillText(msg, 122, y);
+      }
     }
   });
 })();

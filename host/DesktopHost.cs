@@ -263,6 +263,7 @@ static class Photos
             try { core.ClearVirtualHostNameToFolderMapping(HostName); } catch { }
             if (Dir.Length > 0 && Directory.Exists(Dir))
                 core.SetVirtualHostNameToFolderMapping(HostName, Dir, Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
+            Log.Write("Photo folder mapped: " + Dir + " (exists: " + Directory.Exists(Dir) + ")");
         }
         catch (Exception ex) { Log.Write("Mapping the photo folder failed: " + ex.Message); }
     }
@@ -1417,6 +1418,7 @@ class WallpaperForm : Form
             {
                 string msg = null;
                 try { msg = a.TryGetWebMessageAsString(); } catch { }
+                if (msg != null && msg.StartsWith("log|")) { Log.Write("page: " + msg.Substring(4)); return; }
                 if (msg != null && msg.StartsWith("snapshot|")) { OnSnapshot(msg); return; }
                 if (msg != null && msg.StartsWith("recprogress|")) { if (RecordProgress != null) RecordProgress(msg.Substring(12)); return; }
                 if (msg != null && msg.StartsWith("record|")) { OnRecord(msg); return; }
