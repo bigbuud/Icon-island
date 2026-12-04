@@ -1,7 +1,7 @@
 # Icon Island development notes
 
 - Communicate in the language the project owner uses (Dutch or English).
-- This fork is completely free: nine themes (Beach, Meadow, Aurora, Sky, Pasture, Forest, Lotus pond, Winter, Racetrack) are all available. There are no locked themes, purchase UI or license checks. New themes are built on `prototype/kit.js` (the contract is described at the top of that file).
+- This fork is completely free: ten themes (Beach, Meadow, Aurora, Sky, Pasture, Forest, Lotus pond, Winter, Racetrack, Photo Sea) are all available. There are no locked themes, purchase UI or license checks. New themes are built on `prototype/kit.js` (the contract is described at the top of that file).
 - Multi-monitor: one `WallpaperForm` per monitor (primary first). Icons are assigned to the monitor that contains their centre point. A monitor layout change rebuilds all windows. The tray item "Use all monitors" switches back to primary-only.
 - The UI is English only.
 - No account sign-in, purchase restore or automatic update checks; no licensing service, update manifest or store integration.
@@ -15,3 +15,4 @@
 - Product name is `Icon Island`; data lives in `%LOCALAPPDATA%\IconIsland`, the install folder is `Programs\Icon Island`.
 - Do not commit `host/bin/`, `host/lib/`, personal data, credentials or local paths.
 - License: see `LICENSE`. Name and icon notes: `TRADEMARKS.md`.
+- Photo Sea (`photos.html`/`photos.js`) shows the user's own photos as polaroids. The folder is a string param (`type: "folder"` in `themes.json`, picked via the host's folder dialog). The host maps it as `https://photos.local/`, scans it (jpg, png, webp, bmp, gif, avif; subfolders; max 6000) and sends `{t:'photos', base, ver, files}` to the wallpaper pages and the settings preview. Without a folder the theme draws generated sample pictures. Photos load with `crossOrigin` so snapshots/recordings keep working.

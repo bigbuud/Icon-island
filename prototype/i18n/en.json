@@ -93,7 +93,14 @@
     "resetOne": "Reset to default: {v}",
     "resetOneAria": "Reset {label} to default",
     "dblclickReset": "Double-click to reset ({v})",
-    "comingSoon": "Coming soon:"
+    "comingSoon": "Coming soon:",
+    "folderChoose": "Choose folder…",
+    "folderRescan": "Rescan",
+    "folderClear": "Clear",
+    "folderNone": "No folder chosen, showing sample pictures",
+    "folderCount": "{n} photos found",
+    "folderCountOne": "1 photo found",
+    "folderEmpty": "No photos found in this folder, showing sample pictures"
   },
   "host": {
     "traySettings": "Settings…",
@@ -119,7 +126,8 @@
     "errNoDesktop": "Couldn't find the desktop window, so the wallpaper can't be attached.",
     "errStart": "Couldn't start: {msg}",
     "trayAllScreens": "Use all monitors",
-    "traySpan": "One scene across all monitors"
+    "traySpan": "One scene across all monitors",
+    "folderPrompt": "Choose the folder with your photos (subfolders are included)"
   },
   "themes": {
     "beach": {
@@ -651,6 +659,79 @@
           "options": [
             "Hide",
             "Show"
+          ]
+        }
+      }
+    },
+    "photos": {
+      "name": "Photo Sea",
+      "desc": "Your own photos as small polaroids drifting over the screen like a sea. Your icons are islands with clear water around them. Choose a photo folder below",
+      "groups": [
+        "Photos",
+        "Sea",
+        "Islands"
+      ],
+      "params": {
+        "folder": {
+          "label": "Photo folder",
+          "hint": "Pick a folder with your photos (subfolders are included). Until then sample pictures are shown"
+        },
+        "size": {
+          "label": "Photo size",
+          "hint": "How big the polaroids are",
+          "unit": "px"
+        },
+        "density": {
+          "label": "Number of photos",
+          "hint": "How full the sea is"
+        },
+        "change": {
+          "label": "Change rate",
+          "hint": "How often photos are swapped for new ones (0 = never)"
+        },
+        "frame": {
+          "label": "Polaroid frame",
+          "hint": "Colour of the polaroid border",
+          "options": [
+            "White",
+            "Cream",
+            "Black"
+          ]
+        },
+        "flow": {
+          "label": "Drift speed",
+          "hint": "How fast the photos drift along"
+        },
+        "wave": {
+          "label": "Wave motion",
+          "hint": "How much the photos rock on the waves"
+        },
+        "tilt": {
+          "label": "Tilt",
+          "hint": "How crooked the photos lie"
+        },
+        "sea": {
+          "label": "Sea colour",
+          "hint": "The water between the photos",
+          "options": [
+            "Deep sea",
+            "Midnight",
+            "Lagoon",
+            "Sand"
+          ]
+        },
+        "space": {
+          "label": "Space around icons",
+          "hint": "How much clear water is kept around your icons",
+          "unit": "px"
+        },
+        "island": {
+          "label": "Island edge",
+          "hint": "A soft shore around each icon",
+          "options": [
+            "None",
+            "Foam",
+            "Foam and shade"
           ]
         }
       }

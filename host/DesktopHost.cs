@@ -235,6 +235,80 @@ static class Settings
     }
 }
 
+// The folder with the user's own photos (Photo Sea theme). The wallpaper and the settings preview see it as https://photos.local/.
+static class Photos
+{
+    public const string HostName = "photos.local";
+    static readonly string[] Ext = { ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".avif" };
+    const int MaxFiles = 6000;
+    public static string Dir = "";
+    static int version;                      // changes with the folder, so cached pictures of an earlier folder are never reused
+    static string cached;
+    static DateTime cachedAt = DateTime.MinValue;
+
+    public static void Load()
+    {
+        object v;
+        string d = Settings.For("photos").TryGetValue("folder", out v) && v is string ? (string)v : "";
+        if (d != Dir) { Dir = d; cached = null; version++; }
+    }
+
+    public static void Invalidate() { cached = null; }
+
+    public static void Map(Microsoft.Web.WebView2.Core.CoreWebView2 core)
+    {
+        try
+        {
+            Load();
+            try { core.ClearVirtualHostNameToFolderMapping(HostName); } catch { }
+            if (Dir.Length > 0 && Directory.Exists(Dir))
+                core.SetVirtualHostNameToFolderMapping(HostName, Dir, Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
+        }
+        catch (Exception ex) { Log.Write("Mapping the photo folder failed: " + ex.Message); }
+    }
+
+    public static string Message()
+    {
+        Load();
+        if (cached != null && (DateTime.UtcNow - cachedAt).TotalSeconds < 5) return cached;
+        var list = new List<object>();
+        if (Dir.Length > 0 && Directory.Exists(Dir))
+        {
+            try { Scan(Dir, Dir, list, 0); }
+            catch (Exception ex) { Log.Write("Reading the photo folder failed: " + ex.Message); }
+        }
+        Log.Write("Photo folder scanned: " + list.Count + " photos");
+        cached = Json.Stringify(Json.Obj("t", "photos", "base", "https://" + HostName + "/", "folder", Dir, "ver", version.ToString(), "files", list));
+        cachedAt = DateTime.UtcNow;
+        return cached;
+    }
+
+    static bool Skip(string path)
+    {
+        try { FileAttributes a = File.GetAttributes(path); return (a & (FileAttributes.Hidden | FileAttributes.System)) != 0; }
+        catch { return true; }
+    }
+
+    static void Scan(string root, string dir, List<object> list, int depth)
+    {
+        if (list.Count >= MaxFiles || depth > 8) return;
+        string[] files;
+        try { files = Directory.GetFiles(dir); } catch { return; }
+        foreach (string f in files)
+        {
+            if (list.Count >= MaxFiles) return;
+            if (Array.IndexOf(Ext, Path.GetExtension(f).ToLowerInvariant()) < 0 || Skip(f)) continue;
+            string rel = f.Substring(root.Length).TrimStart('\\', '/');
+            string[] parts = rel.Split(new char[] { '\\', '/' });
+            for (int i = 0; i < parts.Length; i++) parts[i] = Uri.EscapeDataString(parts[i]);
+            list.Add(string.Join("/", parts));
+        }
+        string[] dirs;
+        try { dirs = Directory.GetDirectories(dir); } catch { return; }
+        foreach (string d in dirs) if (!Skip(d)) Scan(root, d, list, depth + 1);
+    }
+}
+
 static class I18n
 {
     public static readonly string[] Supported = { "en" };
@@ -412,6 +486,24 @@ class HostContext : ApplicationContext
         return Json.Stringify(Json.Obj("t", "settings", "v", Settings.For(Settings.Theme)));
     }
 
+    // list of the user's photos for the Photo Sea theme (null for every other theme)
+    string PhotosMessage()
+    {
+        return Settings.Theme == "photos" ? Photos.Message() : null;
+    }
+
+    // the photo folder changed (or a rescan was asked for): remap it everywhere and send the new list
+    void SyncPhotos()
+    {
+        Photos.Load();
+        EachForm(delegate(WallpaperForm f) { f.MapPhotos(); });
+        if (settingsWin != null) settingsWin.MapPhotos();
+        if (Settings.Theme != "photos") return;
+        string msg = Photos.Message();
+        EachForm(delegate(WallpaperForm f) { f.Post(msg); });
+        if (settingsWin != null) settingsWin.Post(msg);
+    }
+
     string UpdateStateMessage()
     {
         return Json.Stringify(Json.Obj("t", "updateState", "version", updateVersion,
@@ -556,6 +648,7 @@ class HostContext : ApplicationContext
                 if (updateVersion != null) PostUpdateState();
                 if (!updateBusy && (DateTime.UtcNow - lastUpdateCheck).TotalMinutes >= 2) CheckForUpdate();
                 if (form != null && form.LastIcons != "") settingsWin.Post(form.LastIcons);
+                if (Settings.Theme == "photos") settingsWin.Post(Photos.Message());
                 break;
             case "set":
             {
@@ -567,6 +660,7 @@ class HostContext : ApplicationContext
                     string msg = Json.Stringify(Json.Obj("t", "settings", "v", Json.Obj(key, m["value"])));
                     EachForm(delegate(WallpaperForm f) { f.Post(msg); });
                 }
+                if (theme == "photos" && key == "folder") { Photos.Invalidate(); SyncPhotos(); }
                 SaveSoon();
                 break;
             }
@@ -576,6 +670,7 @@ class HostContext : ApplicationContext
                 if (theme == null) return;
                 Settings.Params.Remove(theme);
                 if (theme == Settings.Theme) EachForm(delegate(WallpaperForm f) { f.Post("{\"t\":\"reset\"}"); });
+                if (theme == "photos") { Photos.Invalidate(); SyncPhotos(); }
                 SaveSoon();
                 Log.Write("Settings reset to defaults: " + theme);
                 break;
@@ -594,9 +689,27 @@ class HostContext : ApplicationContext
                 Settings.Theme = id;
                 SaveSoon();
                 EachForm(delegate(WallpaperForm f) { f.LoadPage(page); });
+                if (id == "photos") { Photos.Load(); settingsWin.MapPhotos(); settingsWin.Post(Photos.Message()); }
                 Log.Write("Theme switched: " + id);
                 break;
             }
+            case "pickFolder":
+            {
+                using (var dlg = new FolderBrowserDialog())
+                {
+                    dlg.Description = I18n.T("folderPrompt");
+                    dlg.ShowNewFolderButton = false;
+                    Photos.Load();
+                    if (Photos.Dir.Length > 0 && Directory.Exists(Photos.Dir)) dlg.SelectedPath = Photos.Dir;
+                    if (dlg.ShowDialog(settingsWin) == DialogResult.OK && settingsWin != null)
+                        settingsWin.Post(Json.Stringify(Json.Obj("t", "folderPicked", "key", m["key"], "path", dlg.SelectedPath)));
+                }
+                break;
+            }
+            case "rescanPhotos":
+                Photos.Invalidate();
+                SyncPhotos();
+                break;
             case "autostartWarnSeen":
                 autoStartSw = null;
                 break;
@@ -862,6 +975,7 @@ class HostContext : ApplicationContext
             var f = new WallpaperForm(pageDir, page, manualPause, u, true);
             f.Parts = parts;
             f.SettingsJson = SettingsMessage;
+            f.PhotosJson = PhotosMessage;
             f.IconsChanged += delegate(string json) { if (settingsWin != null) settingsWin.Post(json); };
             f.RecordProgress += delegate(string p) { if (settingsWin != null) settingsWin.Post("{\"t\":\"recProgress\",\"p\":" + p + "}"); };
             f.HandleDestroyed += OnFormGone;
@@ -873,6 +987,7 @@ class HostContext : ApplicationContext
         {
             var f = new WallpaperForm(pageDir, page, manualPause, sc.Bounds, sc.Primary);
             f.SettingsJson = SettingsMessage;
+            f.PhotosJson = PhotosMessage;
             if (sc.Primary)
             {
                 f.IconsChanged += delegate(string json) { if (settingsWin != null) settingsWin.Post(json); };
@@ -1083,6 +1198,7 @@ class SettingsForm : Form
             if (IsDisposed) return;
             var core = web.CoreWebView2;
             core.SetVirtualHostNameToFolderMapping("app.local", pageDir, CoreWebView2HostResourceAccessKind.Allow);
+            Photos.Map(core);
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
@@ -1107,6 +1223,11 @@ class SettingsForm : Form
     {
         try { if (!IsDisposed && web.CoreWebView2 != null) web.CoreWebView2.PostWebMessageAsString(json); }
         catch { }
+    }
+
+    public void MapPhotos()
+    {
+        if (!IsDisposed && web.CoreWebView2 != null) Photos.Map(web.CoreWebView2);
     }
 
     bool shareMapped;
@@ -1134,6 +1255,7 @@ class WallpaperForm : Form
 
     string page;
     public Func<string> SettingsJson;
+    public Func<string> PhotosJson;
     public event Action<string> IconsChanged;
     public string LastIcons { get { return lastIcons; } }
     protected override bool ShowWithoutActivation { get { return true; } }
@@ -1254,6 +1376,11 @@ class WallpaperForm : Form
     }
     string PageUrl { get { return "https://app.local/" + page + "?wallpaper=1"; } }
 
+    public void MapPhotos()
+    {
+        if (!IsDisposed && web.CoreWebView2 != null) Photos.Map(web.CoreWebView2);
+    }
+
     public void LoadPage(string newPage)
     {
         page = newPage;
@@ -1282,6 +1409,7 @@ class WallpaperForm : Form
             if (shuttingDown || IsDisposed) return;
             var core = web.CoreWebView2;
             core.SetVirtualHostNameToFolderMapping("app.local", pageDir, CoreWebView2HostResourceAccessKind.Allow);
+            Photos.Map(core);
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.AreDevToolsEnabled = true;
             core.Settings.IsStatusBarEnabled = false;
@@ -1293,6 +1421,7 @@ class WallpaperForm : Form
                 if (msg != null && msg.StartsWith("recprogress|")) { if (RecordProgress != null) RecordProgress(msg.Substring(12)); return; }
                 if (msg != null && msg.StartsWith("record|")) { OnRecord(msg); return; }
                 if (SettingsJson != null) core.PostWebMessageAsString(SettingsJson());
+                if (PhotosJson != null) { string pj = PhotosJson(); if (pj != null) core.PostWebMessageAsString(pj); }
                 lastIcons = ""; lastPause = -1; PollIcons(); PollForeground();
             };
             core.Navigate(PageUrl);

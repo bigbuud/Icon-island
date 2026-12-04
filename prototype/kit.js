@@ -154,6 +154,7 @@ const IconIsland = (() => {
     if (m.t === 'pause') { paused = PREVIEW ? false : !!m.v; return; }
     if (m.t === 'settings') { applySettings(m.v || {}); return; }
     if (m.t === 'reset') { applySettings(Object.assign({}, DEFAULTS, m.v || {})); return; }
+    if (m.t === 'photos') { if (theme && theme.photos) theme.photos(m, env); return; }   // fotolijst van de host (alleen het fotothema gebruikt dit)
     if (m.t !== 'icons') return;
     const k = window.devicePixelRatio || 1;   // fysieke pixels -> CSS-pixels
     const list = m.vis ? m.r.map(([l, t, r, b]) => ({ x: l / k, y: t / k, w: (r - l) / k, h: (b - t) / k })) : [];

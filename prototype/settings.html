@@ -162,6 +162,9 @@
   .opts button { flex: 1; min-width: 0; padding: 6px 3px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; }
   .opts button:hover { background: var(--accent-soft); }
   .opts button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .folder-path { margin: 8px 0 0; padding: 6px 9px; background: var(--panel-2); border-radius: 8px; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .folder-path.set { color: inherit; }
+  .folder-info { margin: 4px 2px 0; font-size: 11px; color: var(--muted); }
   .track { position: relative; }
   input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 2px 0 0; background: transparent; cursor: pointer; }
   input[type=range]:focus { outline: none; }
@@ -442,6 +445,7 @@ function defaultsOf(theme) {
 }
 function valuesOf(theme) { return Object.assign(defaultsOf(theme), state.params[theme.id] || {}); }
 function fmt(p, v) {
+  if (p.type === 'folder') return '';
   if (p.options) return p.options[v] || '';
   if (p.format === 'times') return '×' + v.toFixed(2);
   if (p.format === 'percent') return Math.round(v * 100) + '%';
@@ -480,6 +484,19 @@ function setSeed(v, live) {
 }
 $('reseed').addEventListener('click', () => setSeed(newSeed(), true));
 
+// photo folder control (Photo Sea theme)
+function folderText(v) { return v ? v.replace(/</g, '&lt;') : t('folderNone'); }
+function folderInfo(v) {
+  const ph = state.photos;
+  if (!v || !ph || ph.folder !== v) return '';
+  const n = (ph.files || []).length;
+  return n === 0 ? t('folderEmpty') : n === 1 ? t('folderCountOne') : t('folderCount', { n });
+}
+function showFolder(key, v) {
+  const fp = $('fp-' + key), fi = $('fi-' + key);
+  if (fp) { fp.innerHTML = folderText(v); fp.title = v || ''; fp.classList.toggle('set', !!v); }
+  if (fi) fi.innerHTML = folderInfo(v);
+}
 function renderControls() {
   const theme = themeById(state.theme), vals = valuesOf(theme);
   if (!theme.groups) { $('controls').innerHTML = '<div class="empty">' + t('noParams') + '</div>'; return; }
@@ -492,7 +509,13 @@ function renderControls() {
               <button class="undo" data-reset="${p.key}" title="${t('resetOne', { v: fmt(p, p.default) })}" aria-label="${t('resetOneAria', { label: p.label })}">↺</button>
               <span class="value" id="v-${p.key}">${fmt(p, vals[p.key])}</span>
             </span></div>
-          ${p.options ? `<div class="opts" data-key="${p.key}" role="radiogroup" aria-label="${p.label}">${p.options.map((o, i) =>
+          ${p.type === 'folder' ? `<div class="folder-path${vals[p.key] ? ' set' : ''}" id="fp-${p.key}" title="${vals[p.key] || ''}">${folderText(vals[p.key])}</div>
+            <div class="folder-info" id="fi-${p.key}">${folderInfo(vals[p.key])}</div>
+            <div class="opts" role="group" aria-label="${p.label}">
+              <button data-folder="pick" data-key-f="${p.key}">${t('folderChoose')}</button>
+              <button data-folder="rescan" data-key-f="${p.key}">${t('folderRescan')}</button>
+              <button data-folder="clear" data-key-f="${p.key}">${t('folderClear')}</button></div>` :
+          p.options ? `<div class="opts" data-key="${p.key}" role="radiogroup" aria-label="${p.label}">${p.options.map((o, i) =>
             `<button data-opt="${i}" class="${vals[p.key] === i ? 'on' : ''}" role="radio" aria-checked="${vals[p.key] === i}">${o}</button>`).join('')}</div>` : `
           <div class="track" title="${t('dblclickReset', { v: fmt(p, p.default) })}">
             <input type="range" data-key="${p.key}" min="${p.min}" max="${p.max}" step="${p.step}" value="${vals[p.key]}" aria-label="${p.label}">
@@ -512,7 +535,9 @@ function setParam(key, v) {
     $('adaptive').checked = v === 1;
   } else {
     const p = paramOf(key);
-    if (p.options) {
+    if (p.type === 'folder') {
+      showFolder(key, v);
+    } else if (p.options) {
       document.querySelectorAll(`.opts[data-key="${key}"] button`).forEach(b => { const on = +b.dataset.opt === v; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
     } else {
       const inp = document.querySelector(`input[data-key="${key}"]`);
@@ -528,6 +553,14 @@ function setParam(key, v) {
 }
 $('controls').addEventListener('input', e => { if (e.target.dataset.key) setParam(e.target.dataset.key, +e.target.value); });
 $('controls').addEventListener('click', e => {
+  const fb = e.target.closest('[data-folder]');
+  if (fb) {
+    const key = fb.dataset.keyF, what = fb.dataset.folder;
+    if (what === 'pick') { if (host) send({ t: 'pickFolder', key }); }
+    else if (what === 'clear') setParam(key, '');
+    else if (what === 'rescan') { if (host) send({ t: 'rescanPhotos' }); }
+    return;
+  }
   const b = e.target.closest('[data-reset]');
   if (b) setParam(b.dataset.reset, paramOf(b.dataset.reset).default);
   const o = e.target.closest('[data-opt]');
@@ -614,6 +647,7 @@ addEventListener('message', e => {
   if (m.t === 'ready') {
     toPreview({ t: 'settings', v: valuesOf(themeById(state.theme)) });
     if (state.icons) toPreview(state.icons);
+    if (state.photos) toPreview(state.photos);
   }
 });
 function updateFoot() {
@@ -743,6 +777,13 @@ function onHost(m) {
     state.icons = m;
     toPreview(m);
     updateFoot();
+  } else if (m.t === 'photos') {
+    state.photos = m;
+    toPreview(m);
+    const th = themeById(state.theme);
+    for (const g of (th && th.groups) || []) for (const p of g.params) if (p.type === 'folder') showFolder(p.key, valuesOf(th)[p.key]);
+  } else if (m.t === 'folderPicked') {
+    if (themeById(state.theme).groups.some(g => g.params.some(p => p.key === m.key && p.type === 'folder'))) setParam(m.key, m.path);
   } else if (m.t === 'autostart') {
     $('autostart').checked = !!m.v;
   } else if (m.t === 'recProgress') {

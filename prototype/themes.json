@@ -944,6 +944,145 @@
           ]
         }
       ]
+    },
+    {
+      "id": "photos",
+      "adaptive": true,
+      "name": "Photo Sea",
+      "desc": "Your own photos as small polaroids drifting over the screen like a sea. Your icons are islands with clear water around them. Choose a photo folder below",
+      "page": "photos.html",
+      "status": "ready",
+      "product": "free",
+      "thumb": "url(thumbs/photos.webp?v=1) center / cover no-repeat, linear-gradient(160deg,#0a3550,#12809a)",
+      "thumbSource": "custom",
+      "groups": [
+        {
+          "name": "Photos",
+          "params": [
+            {
+              "key": "folder",
+              "type": "folder",
+              "label": "Photo folder",
+              "hint": "Pick a folder with your photos (subfolders are included). Until then sample pictures are shown",
+              "default": ""
+            },
+            {
+              "key": "size",
+              "label": "Photo size",
+              "hint": "How big the polaroids are",
+              "min": 60,
+              "max": 220,
+              "step": 2,
+              "default": 110,
+              "unit": "px"
+            },
+            {
+              "key": "density",
+              "label": "Number of photos",
+              "hint": "How full the sea is",
+              "min": 0.3,
+              "max": 1.6,
+              "step": 0.05,
+              "default": 1,
+              "format": "percent"
+            },
+            {
+              "key": "change",
+              "label": "Change rate",
+              "hint": "How often photos are swapped for new ones (0 = never)",
+              "min": 0,
+              "max": 3,
+              "step": 0.05,
+              "default": 1,
+              "format": "times"
+            },
+            {
+              "key": "frame",
+              "label": "Polaroid frame",
+              "hint": "Colour of the polaroid border",
+              "options": [
+                "White",
+                "Cream",
+                "Black"
+              ],
+              "default": 0
+            }
+          ]
+        },
+        {
+          "name": "Sea",
+          "params": [
+            {
+              "key": "flow",
+              "label": "Drift speed",
+              "hint": "How fast the photos drift along",
+              "min": 0,
+              "max": 3,
+              "step": 0.05,
+              "default": 1,
+              "format": "times"
+            },
+            {
+              "key": "wave",
+              "label": "Wave motion",
+              "hint": "How much the photos rock on the waves",
+              "min": 0,
+              "max": 1,
+              "step": 0.01,
+              "default": 0.6,
+              "format": "percent"
+            },
+            {
+              "key": "tilt",
+              "label": "Tilt",
+              "hint": "How crooked the photos lie",
+              "min": 0,
+              "max": 1,
+              "step": 0.01,
+              "default": 0.6,
+              "format": "percent"
+            },
+            {
+              "key": "sea",
+              "label": "Sea colour",
+              "hint": "The water between the photos",
+              "options": [
+                "Deep sea",
+                "Midnight",
+                "Lagoon",
+                "Sand"
+              ],
+              "default": 0
+            }
+          ]
+        },
+        {
+          "name": "Islands",
+          "params": [
+            {
+              "key": "space",
+              "label": "Space around icons",
+              "hint": "How much clear water is kept around your icons",
+              "min": 10,
+              "max": 120,
+              "step": 2,
+              "default": 36,
+              "unit": "px"
+            },
+            {
+              "key": "island",
+              "label": "Island edge",
+              "hint": "A soft shore around each icon",
+              "options": [
+                "None",
+                "Foam",
+                "Foam and shade"
+              ],
+              "default": 2
+            }
+          ]
+        }
+      ]
     }
   ]
 }
