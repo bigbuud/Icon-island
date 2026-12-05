@@ -242,6 +242,7 @@ static class Photos
     static readonly string[] Ext = { ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".avif" };
     const int MaxFiles = 6000;
     public static string Dir = "";
+    public static bool IncludeSub = true;     // also read the folders inside the chosen folder
     public static int Source;                // 0 = folder on this computer, 1 = online photo feed
     public static string Feed = "";
     static string feedMsg, feedKey = "";
@@ -257,6 +258,8 @@ static class Photos
         string d = Settings.For("photos").TryGetValue("folder", out v) && v is string ? (string)v : "";
         if (d != Dir) { Dir = d; cached = null; version++; }
         var prm = Settings.For("photos");
+        bool inc = !(prm.TryGetValue("subfolders", out v) && (v is int || v is double) && Convert.ToInt32(v) == 1);
+        if (inc != IncludeSub) { IncludeSub = inc; cached = null; version++; }
         Source = prm.TryGetValue("source", out v) && (v is int || v is double) ? Convert.ToInt32(v) : 0;
         Feed = prm.TryGetValue("feed", out v) && v is string ? ((string)v).Trim() : "";
     }
@@ -410,6 +413,7 @@ static class Photos
             for (int i = 0; i < parts.Length; i++) parts[i] = Uri.EscapeDataString(parts[i]);
             list.Add(string.Join("/", parts));
         }
+        if (!IncludeSub) return;
         string[] dirs;
         try { dirs = Directory.GetDirectories(dir); } catch { return; }
         foreach (string d in dirs) if (!Skip(d)) Scan(root, d, list, depth + 1);
@@ -807,7 +811,7 @@ class HostContext : ApplicationContext
                     string msg = Json.Stringify(Json.Obj("t", "settings", "v", Json.Obj(key, m["value"])));
                     EachForm(delegate(WallpaperForm f) { f.Post(msg); });
                 }
-                if (theme == "photos" && (key == "folder" || key == "source" || key == "feed")) { Photos.Invalidate(); SyncPhotos(); }
+                if (theme == "photos" && (key == "folder" || key == "source" || key == "feed" || key == "subfolders")) { Photos.Invalidate(); SyncPhotos(); }
                 SaveSoon();
                 break;
             }

@@ -366,7 +366,7 @@
 
   // ---------- theme ----------
   IconIsland.theme({
-    params: { source: 0, folder: '', feed: '', size: 110, density: 1, flow: 1, change: 1, tilt: 0.6, wave: 0.6, sea: 0, frame: 0, space: 36, island: 2, style: 0, bgMode: 0, color: '#0f3b57', bgDim: 0.45 },
+    params: { source: 0, folder: '', subfolders: 0, feed: '', size: 110, density: 1, flow: 1, change: 1, tilt: 0.6, wave: 0.6, sea: 0, frame: 0, space: 36, island: 2, style: 0, bgMode: 0, color: '#0f3b57', bgDim: 0.45 },
 
     init(env, seed) {
       const keep = parts.length && seed === curSeed && lastW > 0;

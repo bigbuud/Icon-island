@@ -669,7 +669,7 @@
     },
     "photos": {
       "name": "Photo Sea",
-      "desc": "Your own photos as small polaroids drifting over the screen like a sea. Your icons are islands with clear water around them. Use a folder on your computer or an online feed such as Flickr",
+      "desc": "Your own photos as small polaroids drifting over the screen like a sea. Your icons are islands with clear water around them. Use one folder on your computer or an online feed such as Flickr",
       "groups": [
         "Photos",
         "Background and sea",
@@ -678,15 +678,23 @@
       "params": {
         "source": {
           "label": "Photo source",
-          "hint": "Photos from a folder on this computer, or from an online feed such as Flickr. Sample pictures show until you choose something",
+          "hint": "Photos from one folder you choose (nothing else on this computer is read), or from an online feed such as Flickr. Sample pictures show until you choose something",
           "options": [
-            "This computer",
+            "Folder on this computer",
             "Online feed"
           ]
         },
         "folder": {
           "label": "Photo folder",
-          "hint": "Pick a folder with your photos (subfolders are included)"
+          "hint": "Only this folder is read. Choose a folder that holds just the photos you want to see"
+        },
+        "subfolders": {
+          "label": "Subfolders",
+          "hint": "Also use the folders inside the chosen folder, or only the photos directly in it",
+          "options": [
+            "Include",
+            "Folder only"
+          ]
         },
         "feed": {
           "label": "Online feed",
