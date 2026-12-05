@@ -672,7 +672,7 @@
       "desc": "Your own photos as small polaroids drifting over the screen like a sea. Your icons are islands with clear water around them. Use a folder on your computer or an online feed such as Flickr",
       "groups": [
         "Photos",
-        "Sea",
+        "Background and sea",
         "Islands"
       ],
       "params": {
@@ -706,6 +706,14 @@
           "label": "Change rate",
           "hint": "How often photos are swapped for new ones (0 = never)"
         },
+        "style": {
+          "label": "Photo style",
+          "hint": "Polaroids with a white border, or borderless photos with softly rounded corners",
+          "options": [
+            "Polaroid",
+            "Borderless"
+          ]
+        },
         "frame": {
           "label": "Polaroid frame",
           "hint": "Colour of the polaroid border",
@@ -714,6 +722,33 @@
             "Cream",
             "Black"
           ]
+        },
+        "bgMode": {
+          "label": "Background",
+          "hint": "A sea colour, one fixed colour, or one of your photos blurred and softly changing",
+          "options": [
+            "Sea colour",
+            "Solid colour",
+            "Photo"
+          ]
+        },
+        "sea": {
+          "label": "Sea colour",
+          "hint": "The water behind the photos",
+          "options": [
+            "Deep sea",
+            "Midnight",
+            "Lagoon",
+            "Sand"
+          ]
+        },
+        "color": {
+          "label": "Background colour",
+          "hint": "The fixed colour behind the photos"
+        },
+        "bgDim": {
+          "label": "Photo darkness",
+          "hint": "How much the background photo is darkened so the polaroids stand out"
         },
         "flow": {
           "label": "Drift speed",
@@ -726,16 +761,6 @@
         "tilt": {
           "label": "Tilt",
           "hint": "How crooked the photos lie"
-        },
-        "sea": {
-          "label": "Sea colour",
-          "hint": "The water between the photos",
-          "options": [
-            "Deep sea",
-            "Midnight",
-            "Lagoon",
-            "Sand"
-          ]
         },
         "space": {
           "label": "Space around icons",

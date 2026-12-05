@@ -974,7 +974,13 @@
               "type": "folder",
               "label": "Photo folder",
               "hint": "Pick a folder with your photos (subfolders are included)",
-              "default": ""
+              "default": "",
+              "showIf": {
+                "key": "source",
+                "values": [
+                  0
+                ]
+              }
             },
             {
               "key": "feed",
@@ -982,7 +988,13 @@
               "label": "Online feed",
               "hint": "A Flickr tag (for example sunset) or the address of a photo feed (RSS or Atom), such as a Flickr user or group feed. New photos are added every 10 minutes",
               "placeholder": "sunset  or  https://…",
-              "default": ""
+              "default": "",
+              "showIf": {
+                "key": "source",
+                "values": [
+                  1
+                ]
+              }
             },
             {
               "key": "size",
@@ -1015,6 +1027,16 @@
               "format": "times"
             },
             {
+              "key": "style",
+              "label": "Photo style",
+              "hint": "Polaroids with a white border, or borderless photos with softly rounded corners",
+              "options": [
+                "Polaroid",
+                "Borderless"
+              ],
+              "default": 0
+            },
+            {
               "key": "frame",
               "label": "Polaroid frame",
               "hint": "Colour of the polaroid border",
@@ -1023,13 +1045,77 @@
                 "Cream",
                 "Black"
               ],
-              "default": 0
+              "default": 0,
+              "showIf": {
+                "key": "style",
+                "values": [
+                  0
+                ]
+              }
             }
           ]
         },
         {
-          "name": "Sea",
+          "name": "Background and sea",
           "params": [
+            {
+              "key": "bgMode",
+              "label": "Background",
+              "hint": "A sea colour, one fixed colour, or one of your photos blurred and softly changing",
+              "options": [
+                "Sea colour",
+                "Solid colour",
+                "Photo"
+              ],
+              "default": 0
+            },
+            {
+              "key": "sea",
+              "label": "Sea colour",
+              "hint": "The water behind the photos",
+              "options": [
+                "Deep sea",
+                "Midnight",
+                "Lagoon",
+                "Sand"
+              ],
+              "default": 0,
+              "showIf": {
+                "key": "bgMode",
+                "values": [
+                  0
+                ]
+              }
+            },
+            {
+              "key": "color",
+              "type": "color",
+              "label": "Background colour",
+              "hint": "The fixed colour behind the photos",
+              "default": "#0f3b57",
+              "showIf": {
+                "key": "bgMode",
+                "values": [
+                  1
+                ]
+              }
+            },
+            {
+              "key": "bgDim",
+              "label": "Photo darkness",
+              "hint": "How much the background photo is darkened so the polaroids stand out",
+              "min": 0,
+              "max": 0.85,
+              "step": 0.01,
+              "default": 0.45,
+              "format": "percent",
+              "showIf": {
+                "key": "bgMode",
+                "values": [
+                  2
+                ]
+              }
+            },
             {
               "key": "flow",
               "label": "Drift speed",
@@ -1059,18 +1145,6 @@
               "step": 0.01,
               "default": 0.6,
               "format": "percent"
-            },
-            {
-              "key": "sea",
-              "label": "Sea colour",
-              "hint": "The water between the photos",
-              "options": [
-                "Deep sea",
-                "Midnight",
-                "Lagoon",
-                "Sand"
-              ],
-              "default": 0
             }
           ]
         },

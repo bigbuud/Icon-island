@@ -18,7 +18,7 @@
 
   let files = [], base = '', ver = '', sig = '', srcKey = '';
   const thumbs = new Map(), loading = new Set(), failed = new Set(), queue = [];
-  let active = 0, sprites = new Map(), spriteSize = 0, spriteFrame = -1, spriteScale = 0;
+  let active = 0, sprites = new Map(), spriteSize = 0, spriteFrame = -1, spriteScale = 0, spriteStyle = -1;
   let deck = [], parts = [], order = [], needSort = true;
   let R = Math.random, curSeed = 1, lastW = 0, lastH = 0;
   let bg = null, bgKey = '', isl = null, islSig = '', fieldSig = '', field = null, fw = 0, fh = 0;
@@ -121,11 +121,30 @@
   // ---------- polaroid sprite ----------
   function spriteFor(url, env) {
     const P = env.P, S = env.S;
-    if (spriteSize !== P.size || spriteFrame !== P.frame || spriteScale !== S) { sprites = new Map(); spriteSize = P.size; spriteFrame = P.frame; spriteScale = S; }
+    if (spriteSize !== P.size || spriteFrame !== P.frame || spriteScale !== S || spriteStyle !== P.style) { sprites = new Map(); spriteSize = P.size; spriteFrame = P.frame; spriteScale = S; spriteStyle = P.style; }
     let sp = sprites.get(url);
     if (sp) return sp;
     const th = thumbs.get(url);
     if (!th) return null;
+    if (P.style === 1) {
+      // borderless: just the photo, softly rounded, with a shadow
+      const w = P.size, pad = Math.max(6, w * 0.12), r = w * 0.05, cw = w + 2 * pad;
+      const c = document.createElement('canvas'); c.width = c.height = Math.ceil(cw * S);
+      const g = c.getContext('2d'); g.scale(S, S);
+      const path = () => { g.beginPath(); g.moveTo(pad + r, pad); g.arcTo(pad + w, pad, pad + w, pad + w, r); g.arcTo(pad + w, pad + w, pad, pad + w, r); g.arcTo(pad, pad + w, pad, pad, r); g.arcTo(pad, pad, pad + w, pad, r); g.closePath(); };
+      g.shadowColor = 'rgba(0,0,0,0.42)'; g.shadowBlur = w * 0.09 * S; g.shadowOffsetY = w * 0.03 * S;
+      g.fillStyle = '#222'; path(); g.fill();
+      g.shadowColor = 'transparent';
+      g.save(); path(); g.clip();
+      g.drawImage(th.c, pad, pad, w, w);
+      const gl = g.createLinearGradient(pad, pad, pad + w, pad + w);
+      gl.addColorStop(0, 'rgba(255,255,255,0.14)'); gl.addColorStop(0.45, 'rgba(255,255,255,0)'); gl.addColorStop(1, 'rgba(0,0,0,0.10)');
+      g.fillStyle = gl; g.fillRect(pad, pad, w, w);
+      g.restore();
+      sp = { c, w: cw, h: cw };
+      sprites.set(url, sp);
+      return sp;
+    }
     const w = P.size, m = w * 0.065, ps = w - 2 * m, h = m + ps + w * 0.2, pad = Math.max(6, w * 0.12);
     const cw = w + 2 * pad, ch = h + 2 * pad;
     const c = document.createElement('canvas'); c.width = Math.ceil(cw * S); c.height = Math.ceil(ch * S);
@@ -193,7 +212,7 @@
 
   // ---------- particles ----------
   function targetCount(env) {
-    const P = env.P, n = env.W * env.H / (P.size * P.size * 1.136) * 1.15 * P.density;
+    const P = env.P, n = env.W * env.H / (P.size * P.size * (P.style === 1 ? 1 : 1.136)) * 1.15 * P.density;
     return clamp(Math.round(n), 6, 420);
   }
   // best of several random spots: the one farthest from the other photos, so the sea stays evenly filled
@@ -230,18 +249,81 @@
   }
 
   // ---------- background and islands ----------
-  function drawBackground(env) {
-    const W = env.W, H = env.H, S = env.S, sea = SEAS[env.P.sea] || SEAS[0];
-    const key = env.P.sea + '|' + env.cv.width + 'x' + env.cv.height;
-    if (bg && bgKey === key) return;
-    bgKey = key;
-    bg = document.createElement('canvas'); bg.width = env.cv.width; bg.height = env.cv.height;
-    const g = bg.getContext('2d'); g.scale(S, S);
-    const gr = g.createLinearGradient(0, 0, W * 0.4, H); gr.addColorStop(0, sea.a); gr.addColorStop(1, sea.b);
-    g.fillStyle = gr; g.fillRect(0, 0, W, H);
-    const vg = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
-    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.28)');
-    g.fillStyle = vg; g.fillRect(0, 0, W, H);
+  const HEX = /^#[0-9a-f]{6}$/i;
+  function solidColor(P) { return HEX.test(P.color) ? P.color : '#0f3b57'; }
+  function lineColor(P) {
+    if (P.bgMode === 1) {
+      const c = solidColor(P), l = (0.299 * parseInt(c.substr(1, 2), 16) + 0.587 * parseInt(c.substr(3, 2), 16) + 0.114 * parseInt(c.substr(5, 2), 16)) / 255;
+      return l > 0.55 ? '40,40,40' : '255,255,255';
+    }
+    return P.bgMode === 2 ? '255,255,255' : (SEAS[P.sea] || SEAS[0]).line;
+  }
+
+  // photo background: one of the photos, heavily blurred, darkened, changing slowly with a cross-fade
+  const BGW = 384;
+  let bgCur = null, bgPrev = null, bgFadeT = 0, bgNextAt = 0, bgBusy = false, nowT = 0;
+  function bgSmall(img, W, H) {
+    const bw = BGW, bh = Math.max(64, Math.round(BGW * H / W));
+    const c = document.createElement('canvas'); c.width = bw; c.height = bh;
+    const g = c.getContext('2d');
+    const iw = img.width || img.naturalWidth, ih = img.height || img.naturalHeight;
+    const k = Math.max(bw / iw, bh / ih) * 1.1, dw = iw * k, dh = ih * k;
+    g.filter = 'blur(5px)';
+    g.drawImage(img, (bw - dw) / 2, (bh - dh) / 2, dw, dh);
+    return c;
+  }
+  async function loadBgCanvas(url, W, H) {
+    if (url.startsWith('demo:')) return bgSmall(demoThumb(+url.slice(5)).c, W, H);
+    let im; try { im = await loadImg(url, true); } catch (e) { im = await loadImg(url, false); }
+    let src = im;
+    if (window.createImageBitmap && im.naturalWidth && im.naturalHeight) {
+      const k = Math.min(1, 640 / Math.max(im.naturalWidth, im.naturalHeight));
+      try { src = await createImageBitmap(im, { resizeWidth: Math.max(1, Math.round(im.naturalWidth * k)), resizeHeight: Math.max(1, Math.round(im.naturalHeight * k)), resizeQuality: 'medium', imageOrientation: 'from-image' }); } catch (e) { src = im; }
+    }
+    const c = bgSmall(src, W, H);
+    if (src !== im && src.close) src.close();
+    im.src = '';
+    return c;
+  }
+  function updateBgPhoto(env) {
+    if (bgBusy || (bgCur && !(env.P.change > 0 && nowT >= bgNextAt))) return;
+    bgBusy = true;
+    const real = realPhotos(), n = real ? files.length : DEMO_COUNT, url = keyFor(Math.floor(R() * n)), key = srcKey;
+    loadBgCanvas(url, env.W, env.H).then(c => c, () => (bgCur ? null : bgSmall(demoThumb(Math.floor(R() * DEMO_COUNT)).c, env.W, env.H))).then(c => {
+      bgBusy = false;
+      if (key !== srcKey) { bgNextAt = 0; return; }       // the source changed while loading
+      if (c) { bgPrev = bgCur; bgCur = c; bgFadeT = nowT; bgNextAt = nowT + 45; } else bgNextAt = nowT + 8;
+    });
+  }
+  function drawBackground(ctx, env, t) {
+    const P = env.P, W = env.W, H = env.H, S = env.S, cw = env.cv.width, ch = env.cv.height;
+    nowT = t;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (P.bgMode === 1) { ctx.fillStyle = solidColor(P); ctx.fillRect(0, 0, cw, ch); }
+    else if (P.bgMode === 2) {
+      updateBgPhoto(env);
+      ctx.fillStyle = '#0b1722'; ctx.fillRect(0, 0, cw, ch);
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low';
+      const f = clamp((t - bgFadeT) / 3, 0, 1);
+      if (bgPrev && f < 1) ctx.drawImage(bgPrev, 0, 0, cw, ch);
+      if (f >= 1) bgPrev = null;
+      if (bgCur) { ctx.globalAlpha = smooth(f); ctx.drawImage(bgCur, 0, 0, cw, ch); ctx.globalAlpha = 1; }
+      if (P.bgDim > 0) { ctx.fillStyle = 'rgba(0,0,0,' + P.bgDim + ')'; ctx.fillRect(0, 0, cw, ch); }
+    } else {
+      const sea = SEAS[P.sea] || SEAS[0], key = P.sea + '|' + cw + 'x' + ch;
+      if (!bg || bgKey !== key) {
+        bgKey = key;
+        bg = document.createElement('canvas'); bg.width = cw; bg.height = ch;
+        const g = bg.getContext('2d'); g.scale(S, S);
+        const gr = g.createLinearGradient(0, 0, W * 0.4, H); gr.addColorStop(0, sea.a); gr.addColorStop(1, sea.b);
+        g.fillStyle = gr; g.fillRect(0, 0, W, H);
+        const vg = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+        vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.28)');
+        g.fillStyle = vg; g.fillRect(0, 0, W, H);
+      }
+      ctx.drawImage(bg, 0, 0);
+    }
+    ctx.setTransform(S, 0, 0, S, 0, 0);
   }
   function drawIslands(ctx, env) {
     const P = env.P; if (P.island === 0) return;
@@ -270,12 +352,12 @@
     ctx.drawImage(isl, 0, 0, env.W, env.H);
   }
   function drawWaves(ctx, env, t) {
-    const W = env.W, H = env.H, a = env.P.wave, sea = SEAS[env.P.sea] || SEAS[0];
+    const W = env.W, H = env.H, a = env.P.wave, line = lineColor(env.P);
     if (a <= 0.01) return;
     ctx.lineWidth = 2;
     for (let i = 0; i < 6; i++) {
       const y0 = (i + 0.5) * H / 6, amp = 10 + 14 * a, ph = i * 1.7 + t * (0.25 + i * 0.03) * env.P.flow;
-      ctx.strokeStyle = `rgba(${sea.line},${0.05 + 0.05 * a})`;
+      ctx.strokeStyle = `rgba(${line},${0.05 + 0.05 * a})`;
       ctx.beginPath();
       for (let x = 0; x <= W + 32; x += 32) { const y = y0 + Math.sin(x / 190 + ph) * amp + Math.sin(x / 70 + ph * 1.6) * amp * 0.25; if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
       ctx.stroke();
@@ -284,7 +366,7 @@
 
   // ---------- theme ----------
   IconIsland.theme({
-    params: { source: 0, folder: '', feed: '', size: 110, density: 1, flow: 1, change: 1, tilt: 0.6, wave: 0.6, sea: 0, frame: 0, space: 36, island: 2 },
+    params: { source: 0, folder: '', feed: '', size: 110, density: 1, flow: 1, change: 1, tilt: 0.6, wave: 0.6, sea: 0, frame: 0, space: 36, island: 2, style: 0, bgMode: 0, color: '#0f3b57', bgDim: 0.45 },
 
     init(env, seed) {
       const keep = parts.length && seed === curSeed && lastW > 0;
@@ -301,10 +383,11 @@
     setting(k) {
       if (k === 'size' || k === 'space') fieldSig = '';
       if (k === 'space' || k === 'island') islSig = '';
+      if (k === 'style') { fieldSig = ''; if (E) applyCount(E); }
     },
 
     rebuild(env) {
-      bg = null; isl = null; islSig = ''; fieldSig = ''; sprites = new Map();
+      bg = null; bgCur = bgPrev = null; isl = null; islSig = ''; fieldSig = ''; sprites = new Map();
       applyCount(env);
     },
 
@@ -325,14 +408,13 @@
       stats.ok = 0; stats.fail = 0; stats.at = performance.now(); stats.summarized = false; stats.hint = false;
       diag('photo list received: ' + nf.length + ' files, base ' + nb + (nf.length ? ', first ' + nf[0] : ''));
       thumbs.clear(); failed.clear(); loading.clear(); queue.length = 0; sprites = new Map();
+      bgNextAt = 0;
       if (E) { for (const p of parts) respawn(p, E, true); }      // everything comes back with the new photos
     },
 
     frame(ctx, t, dt, env) {
       const P = env.P, W = env.W, H = env.H, S = env.S;
-      drawBackground(env);
-      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(bg, 0, 0);
-      ctx.setTransform(S, 0, 0, S, 0, 0);
+      drawBackground(ctx, env, t);
       drawWaves(ctx, env, t);
 
       const sg = iconSig(env);

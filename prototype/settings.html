@@ -167,6 +167,7 @@
   .text-in { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line, #d8d8d2); border-radius: 8px; background: var(--panel-2); color: inherit; font: inherit; font-size: 12px; }
   .text-in:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   .param.off { display: none; }
+  .color-in { width: 100%; height: 34px; box-sizing: border-box; margin-top: 8px; padding: 2px; border: 1px solid var(--line, #d8d8d2); border-radius: 8px; background: var(--panel-2); cursor: pointer; }
   .folder-info { margin: 4px 2px 0; font-size: 11px; color: var(--muted); }
   .track { position: relative; }
   input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 2px 0 0; background: transparent; cursor: pointer; }
@@ -449,6 +450,7 @@ function defaultsOf(theme) {
 function valuesOf(theme) { return Object.assign(defaultsOf(theme), state.params[theme.id] || {}); }
 function fmt(p, v) {
   if (p.type === 'folder' || p.type === 'text') return '';
+  if (p.type === 'color') return String(v).toUpperCase();
   if (p.options) return p.options[v] || '';
   if (p.format === 'times') return '×' + v.toFixed(2);
   if (p.format === 'percent') return Math.round(v * 100) + '%';
@@ -502,13 +504,14 @@ function feedInfo(v) {
   const n = (ph.files || []).length;
   return n === 0 ? t('feedEmpty') : t('feedCount', { n });
 }
-// the folder and feed controls only show for the chosen photo source
-function applySource() {
-  const th = themeById(state.theme); if (!th || th.id !== 'photos') return;
-  const src = valuesOf(th).source;
-  const f = $('p-folder'), d = $('p-feed');
-  if (f) f.classList.toggle('off', src === 1);
-  if (d) d.classList.toggle('off', src !== 1);
+// controls with showIf ({ key, values }) only show while another setting has one of those values
+function applyShowIf() {
+  const th = themeById(state.theme); if (!th || !th.groups) return;
+  const vals = valuesOf(th);
+  for (const g of th.groups) for (const p of g.params) {
+    if (!p.showIf) continue;
+    const el = $('p-' + p.key); if (el) el.classList.toggle('off', !p.showIf.values.includes(vals[p.showIf.key]));
+  }
 }
 function refreshPhotoInfo() {
   const th = themeById(state.theme), vals = th && valuesOf(th);
@@ -533,7 +536,8 @@ function renderControls() {
               <button class="undo" data-reset="${p.key}" title="${t('resetOne', { v: fmt(p, p.default) })}" aria-label="${t('resetOneAria', { label: p.label })}">↺</button>
               <span class="value" id="v-${p.key}">${fmt(p, vals[p.key])}</span>
             </span></div>
-          ${p.type === 'text' ? `<input type="text" class="text-in" data-text="${p.key}" value="${String(vals[p.key] || '').replace(/"/g, '&quot;')}" placeholder="${p.placeholder || ''}" spellcheck="false" autocomplete="off" aria-label="${p.label}">
+          ${p.type === 'color' ? `<input type="color" class="color-in" data-color="${p.key}" value="${vals[p.key]}" aria-label="${p.label}">` :
+          p.type === 'text' ? `<input type="text" class="text-in" data-text="${p.key}" value="${String(vals[p.key] || '').replace(/"/g, '&quot;')}" placeholder="${p.placeholder || ''}" spellcheck="false" autocomplete="off" aria-label="${p.label}">
             <div class="folder-info" id="fi-${p.key}">${feedInfo(vals[p.key])}</div>` :
           p.type === 'folder' ? `<div class="folder-path${vals[p.key] ? ' set' : ''}" id="fp-${p.key}" title="${vals[p.key] || ''}">${folderText(vals[p.key])}</div>
             <div class="folder-info" id="fi-${p.key}">${folderInfo(vals[p.key])}</div>
@@ -550,7 +554,7 @@ function renderControls() {
       ${g.soon ? `<div class="soon">${t('comingSoon')}${g.soon.map(s => `<span class="chip">${s}</span>`).join('')}</div>` : ''}
     </div>`).join('');
   $('controls').querySelectorAll('input[type=range]').forEach(fill);
-  applySource();
+  applyShowIf();
 }
 function fill(inp) { inp.style.setProperty('--p', ((inp.value - inp.min) / (inp.max - inp.min) * 100) + '%'); }
 const paramOf = key => themeById(state.theme).groups.flatMap(g => g.params).find(x => x.key === key);
@@ -564,6 +568,9 @@ function setParam(key, v) {
     const p = paramOf(key);
     if (p.type === 'folder') {
       showFolder(key, v);
+    } else if (p.type === 'color') {
+      const inp = document.querySelector(`input[data-color="${key}"]`);
+      if (inp && inp.value !== v) inp.value = v;
     } else if (p.type === 'text') {
       const inp = document.querySelector(`input[data-text="${key}"]`);
       if (inp && inp.value !== v) inp.value = v;
@@ -579,13 +586,16 @@ function setParam(key, v) {
     $('p-' + key).classList.toggle('changed', v !== p.default);
   }
   (state.params[state.theme] = state.params[state.theme] || {})[key] = v;
-  if (key === 'source') applySource();
+  applyShowIf();
   pending[key] = v;
   if (!scheduled) { scheduled = true; setTimeout(flush, 30); }
 }
 $('controls').addEventListener('change', e => { if (e.target.dataset.text) setParam(e.target.dataset.text, e.target.value.trim()); });
 $('controls').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.text) e.target.blur(); });
-$('controls').addEventListener('input', e => { if (e.target.dataset.key) setParam(e.target.dataset.key, +e.target.value); });
+$('controls').addEventListener('input', e => {
+  if (e.target.dataset.key) setParam(e.target.dataset.key, +e.target.value);
+  else if (e.target.dataset.color) setParam(e.target.dataset.color, e.target.value);
+});
 $('controls').addEventListener('click', e => {
   const fb = e.target.closest('[data-folder]');
   if (fb) {
