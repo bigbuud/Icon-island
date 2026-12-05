@@ -16,7 +16,7 @@
     { a: '#e8dcc2', b: '#c9b38a', line: '90,60,20' }         // sand
   ];
 
-  let files = [], base = '', ver = '', sig = '';
+  let files = [], base = '', ver = '', sig = '', srcKey = '';
   const thumbs = new Map(), loading = new Set(), failed = new Set(), queue = [];
   let active = 0, sprites = new Map(), spriteSize = 0, spriteFrame = -1, spriteScale = 0;
   let deck = [], parts = [], order = [], needSort = true;
@@ -284,7 +284,7 @@
 
   // ---------- theme ----------
   IconIsland.theme({
-    params: { folder: '', size: 110, density: 1, flow: 1, change: 1, tilt: 0.6, wave: 0.6, sea: 0, frame: 0, space: 36, island: 2 },
+    params: { source: 0, folder: '', feed: '', size: 110, density: 1, flow: 1, change: 1, tilt: 0.6, wave: 0.6, sea: 0, frame: 0, space: 36, island: 2 },
 
     init(env, seed) {
       const keep = parts.length && seed === curSeed && lastW > 0;
@@ -314,7 +314,14 @@
       const nf = Array.isArray(m.files) ? m.files : [], nb = m.base || '', nv = String(m.ver || '');
       const s = nb + '|' + nv + '|' + nf.length + '|' + (nf[0] || '') + '|' + (nf[nf.length - 1] || '') + '|' + (nf[nf.length >> 1] || '');
       if (s === sig) return;
-      sig = s; files = nf; base = nb; ver = nv; deck = [];
+      const sk = (m.feed || '') + '|' + (m.folder || '') + '|' + nb + '|' + nv;
+      if (sk === srcKey && files.length && nf.length) {
+        // same source, only the list changed (rescan, feed refresh): keep what is on screen and just use the new list from now on
+        sig = s; files = nf; deck = [];
+        diag('photo list updated: ' + nf.length + ' files');
+        return;
+      }
+      sig = s; srcKey = sk; files = nf; base = nb; ver = nv; deck = [];
       stats.ok = 0; stats.fail = 0; stats.at = performance.now(); stats.summarized = false; stats.hint = false;
       diag('photo list received: ' + nf.length + ' files, base ' + nb + (nf.length ? ', first ' + nf[0] : ''));
       thumbs.clear(); failed.clear(); loading.clear(); queue.length = 0; sprites = new Map();

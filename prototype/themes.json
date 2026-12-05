@@ -949,7 +949,7 @@
       "id": "photos",
       "adaptive": true,
       "name": "Photo Sea",
-      "desc": "Your own photos as small polaroids drifting over the screen like a sea. Your icons are islands with clear water around them. Choose a photo folder below",
+      "desc": "Your own photos as small polaroids drifting over the screen like a sea. Your icons are islands with clear water around them. Use a folder on your computer or an online feed such as Flickr",
       "page": "photos.html",
       "status": "ready",
       "product": "free",
@@ -960,10 +960,28 @@
           "name": "Photos",
           "params": [
             {
+              "key": "source",
+              "label": "Photo source",
+              "hint": "Photos from a folder on this computer, or from an online feed such as Flickr. Sample pictures show until you choose something",
+              "options": [
+                "This computer",
+                "Online feed"
+              ],
+              "default": 0
+            },
+            {
               "key": "folder",
               "type": "folder",
               "label": "Photo folder",
-              "hint": "Pick a folder with your photos (subfolders are included). Until then sample pictures are shown",
+              "hint": "Pick a folder with your photos (subfolders are included)",
+              "default": ""
+            },
+            {
+              "key": "feed",
+              "type": "text",
+              "label": "Online feed",
+              "hint": "A Flickr tag (for example sunset) or the address of a photo feed (RSS or Atom), such as a Flickr user or group feed. New photos are added every 10 minutes",
+              "placeholder": "sunset  or  https://…",
               "default": ""
             },
             {

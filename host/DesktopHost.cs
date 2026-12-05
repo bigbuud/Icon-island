@@ -242,6 +242,11 @@ static class Photos
     static readonly string[] Ext = { ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".avif" };
     const int MaxFiles = 6000;
     public static string Dir = "";
+    public static int Source;                // 0 = folder on this computer, 1 = online photo feed
+    public static string Feed = "";
+    static string feedMsg, feedKey = "";
+    static List<object> feedPool = new List<object>();   // photos seen so far in this feed; new ones are added in front, so the pool grows with every refresh
+    static DateTime feedAt = DateTime.MinValue;
     static int version;                      // changes with the folder, so cached pictures of an earlier folder are never reused
     static string cached;
     static DateTime cachedAt = DateTime.MinValue;
@@ -251,6 +256,9 @@ static class Photos
         object v;
         string d = Settings.For("photos").TryGetValue("folder", out v) && v is string ? (string)v : "";
         if (d != Dir) { Dir = d; cached = null; version++; }
+        var prm = Settings.For("photos");
+        Source = prm.TryGetValue("source", out v) && (v is int || v is double) ? Convert.ToInt32(v) : 0;
+        Feed = prm.TryGetValue("feed", out v) && v is string ? ((string)v).Trim() : "";
     }
 
     public static void Invalidate() { cached = null; }
@@ -271,6 +279,7 @@ static class Photos
     public static string Message()
     {
         Load();
+        if (Source == 1) return CachedFeed();
         if (cached != null && (DateTime.UtcNow - cachedAt).TotalSeconds < 5) return cached;
         var list = new List<object>();
         if (Dir.Length > 0 && Directory.Exists(Dir))
@@ -282,6 +291,103 @@ static class Photos
         cached = Json.Stringify(Json.Obj("t", "photos", "base", "https://" + HostName + "/", "folder", Dir, "ver", version.ToString(), "files", list));
         cachedAt = DateTime.UtcNow;
         return cached;
+    }
+
+    // ---- online feed (Flickr or any photo RSS / Atom feed) ----
+    static string Build(string key, List<object> list)
+    {
+        return Json.Stringify(Json.Obj("t", "photos", "base", "", "ver", "", "folder", "", "feed", key, "files", list));
+    }
+
+    public static string CachedFeed()
+    {
+        Load();
+        return feedKey == Feed && feedMsg != null ? feedMsg : null;
+    }
+
+    // a bare word is taken as a Flickr tag; anything with :// is used as the feed address
+    static string FeedUrl(string input)
+    {
+        string t = input.Trim();
+        if (t.IndexOf("://", StringComparison.Ordinal) < 0)
+            return "https://www.flickr.com/services/feeds/photos_public.gne?format=rss_200&tags=" + Uri.EscapeDataString(t.Replace(' ', ','));
+        if (t.IndexOf("flickr.com/services/feeds", StringComparison.OrdinalIgnoreCase) >= 0 && t.IndexOf("format=", StringComparison.OrdinalIgnoreCase) < 0)
+            t += (t.IndexOf('?') >= 0 ? "&" : "?") + "format=rss_200";
+        return t;
+    }
+
+    static List<object> ParseImages(string body)
+    {
+        string text = WebUtility.HtmlDecode(body);
+        var seen = new Dictionary<string, bool>();
+        var list = new List<object>();
+        string[] patterns = {
+            @"<media:content[^>]*?\burl=[""']([^""']+)[""']",
+            @"<enclosure[^>]*?\burl=[""']([^""']+)[""']",
+            @"<link[^>]*?rel=[""']enclosure[""'][^>]*?href=[""']([^""']+)[""']",
+            @"<img[^>]*?\bsrc=[""']([^""']+)[""']" };
+        foreach (string pat in patterns)
+        {
+            foreach (Match mt in Regex.Matches(text, pat, RegexOptions.IgnoreCase))
+            {
+                string u = mt.Groups[1].Value.Trim();
+                if (!u.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !u.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) continue;
+                string path = u;
+                int q = path.IndexOfAny(new char[] { '?', '#' });
+                if (q >= 0) path = path.Substring(0, q);
+                if (Array.IndexOf(Ext, Path.GetExtension(path).ToLowerInvariant()) < 0) continue;
+                if (u.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) u = "https://" + u.Substring(7);
+                if (seen.ContainsKey(u)) continue;
+                seen[u] = true;
+                list.Add(u);
+                if (list.Count >= 300) return list;
+            }
+            if (list.Count > 0) break;      // the first kind that gives photos wins, so thumbnails and originals are not mixed
+        }
+        return list;
+    }
+
+    // Downloads the feed on a background thread; done(message) is called from that thread (null when the feed was changed meanwhile).
+    public static void Fetch(bool force, Action<string> done)
+    {
+        Load();
+        string key = Feed;
+        if (key.Length == 0) { feedKey = key; feedMsg = Build(key, new List<object>()); done(feedMsg); return; }
+        if (!force && feedKey == key && feedMsg != null && (DateTime.UtcNow - feedAt).TotalMinutes < 20) { done(feedMsg); return; }
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string msg;
+            try
+            {
+                try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; } catch { }
+                string url = FeedUrl(key), body;
+                using (var wc = new WebClient())
+                {
+                    wc.Encoding = Encoding.UTF8;
+                    wc.Headers[HttpRequestHeader.UserAgent] = "IconIsland/1.0";
+                    body = wc.DownloadString(url);
+                }
+                var list = ParseImages(body);
+                Log.Write("Online photo feed read: " + list.Count + " photos from " + url);
+                lock (feedPool)
+                {
+                    if (feedKey != key) feedPool = new List<object>();
+                    var fresh = new List<object>();
+                    foreach (object o in list) if (!feedPool.Contains(o)) fresh.Add(o);
+                    feedPool.InsertRange(0, fresh);
+                    if (feedPool.Count > 300) feedPool.RemoveRange(300, feedPool.Count - 300);
+                    msg = Build(key, new List<object>(feedPool));
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Write("Online photo feed failed: " + ex.Message);
+                msg = Build(key, new List<object>());
+            }
+            if (key != Feed) { done(null); return; }
+            feedKey = key; feedMsg = msg; feedAt = DateTime.UtcNow;
+            done(msg);
+        });
     }
 
     static bool Skip(string path)
@@ -488,9 +594,50 @@ class HostContext : ApplicationContext
     }
 
     // list of the user's photos for the Photo Sea theme (null for every other theme)
+    SynchronizationContext ui;
+    System.Windows.Forms.Timer feedTimer;
+
     string PhotosMessage()
     {
-        return Settings.Theme == "photos" ? Photos.Message() : null;
+        if (Settings.Theme != "photos") return null;
+        Photos.Load();
+        if (Photos.Source == 1)
+        {
+            string cached = Photos.CachedFeed();
+            if (cached == null) FetchOnline(false);
+            return cached;
+        }
+        return Photos.Message();
+    }
+
+    void PostPhotosEverywhere(string msg)
+    {
+        if (msg == null || Settings.Theme != "photos") return;
+        EachForm(delegate(WallpaperForm f) { f.Post(msg); });
+        if (settingsWin != null) settingsWin.Post(msg);
+    }
+
+    // online feed: download in the background, then hand the list to every window on the UI thread
+    void FetchOnline(bool force)
+    {
+        if (ui == null) ui = SynchronizationContext.Current;
+        if (feedTimer == null)
+        {
+            feedTimer = new System.Windows.Forms.Timer();
+            feedTimer.Interval = 10 * 60 * 1000;      // new photos from the feed every 10 minutes
+            feedTimer.Tick += delegate
+            {
+                Photos.Load();
+                if (Settings.Theme == "photos" && Photos.Source == 1 && Photos.Feed.Length > 0) FetchOnline(true);
+            };
+            feedTimer.Start();
+        }
+        var u = ui;
+        Photos.Fetch(force, delegate(string msg)
+        {
+            if (u != null) u.Post(delegate { PostPhotosEverywhere(msg); }, null);
+            else PostPhotosEverywhere(msg);
+        });
     }
 
     // the photo folder changed (or a rescan was asked for): remap it everywhere and send the new list
@@ -500,9 +647,8 @@ class HostContext : ApplicationContext
         EachForm(delegate(WallpaperForm f) { f.MapPhotos(); });
         if (settingsWin != null) settingsWin.MapPhotos();
         if (Settings.Theme != "photos") return;
-        string msg = Photos.Message();
-        EachForm(delegate(WallpaperForm f) { f.Post(msg); });
-        if (settingsWin != null) settingsWin.Post(msg);
+        if (Photos.Source == 1) { FetchOnline(true); return; }
+        PostPhotosEverywhere(Photos.Message());
     }
 
     string UpdateStateMessage()
@@ -649,7 +795,7 @@ class HostContext : ApplicationContext
                 if (updateVersion != null) PostUpdateState();
                 if (!updateBusy && (DateTime.UtcNow - lastUpdateCheck).TotalMinutes >= 2) CheckForUpdate();
                 if (form != null && form.LastIcons != "") settingsWin.Post(form.LastIcons);
-                if (Settings.Theme == "photos") settingsWin.Post(Photos.Message());
+                { string pm = PhotosMessage(); if (pm != null) settingsWin.Post(pm); }
                 break;
             case "set":
             {
@@ -661,7 +807,7 @@ class HostContext : ApplicationContext
                     string msg = Json.Stringify(Json.Obj("t", "settings", "v", Json.Obj(key, m["value"])));
                     EachForm(delegate(WallpaperForm f) { f.Post(msg); });
                 }
-                if (theme == "photos" && key == "folder") { Photos.Invalidate(); SyncPhotos(); }
+                if (theme == "photos" && (key == "folder" || key == "source" || key == "feed")) { Photos.Invalidate(); SyncPhotos(); }
                 SaveSoon();
                 break;
             }
@@ -690,7 +836,7 @@ class HostContext : ApplicationContext
                 Settings.Theme = id;
                 SaveSoon();
                 EachForm(delegate(WallpaperForm f) { f.LoadPage(page); });
-                if (id == "photos") { Photos.Load(); settingsWin.MapPhotos(); settingsWin.Post(Photos.Message()); }
+                if (id == "photos") { Photos.Load(); settingsWin.MapPhotos(); string pm = PhotosMessage(); if (pm != null) settingsWin.Post(pm); }
                 Log.Write("Theme switched: " + id);
                 break;
             }

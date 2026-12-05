@@ -100,7 +100,11 @@
     "folderNone": "No folder chosen, showing sample pictures",
     "folderCount": "{n} photos found",
     "folderCountOne": "1 photo found",
-    "folderEmpty": "No photos found in this folder, showing sample pictures"
+    "folderEmpty": "No photos found in this folder, showing sample pictures",
+    "feedLoading": "Loading photos…",
+    "feedEmpty": "No photos found in this feed, showing sample pictures",
+    "feedNone": "Nothing entered yet, showing sample pictures",
+    "feedCount": "{n} photos found so far"
   },
   "host": {
     "traySettings": "Settings…",
@@ -665,16 +669,29 @@
     },
     "photos": {
       "name": "Photo Sea",
-      "desc": "Your own photos as small polaroids drifting over the screen like a sea. Your icons are islands with clear water around them. Choose a photo folder below",
+      "desc": "Your own photos as small polaroids drifting over the screen like a sea. Your icons are islands with clear water around them. Use a folder on your computer or an online feed such as Flickr",
       "groups": [
         "Photos",
         "Sea",
         "Islands"
       ],
       "params": {
+        "source": {
+          "label": "Photo source",
+          "hint": "Photos from a folder on this computer, or from an online feed such as Flickr. Sample pictures show until you choose something",
+          "options": [
+            "This computer",
+            "Online feed"
+          ]
+        },
         "folder": {
           "label": "Photo folder",
-          "hint": "Pick a folder with your photos (subfolders are included). Until then sample pictures are shown"
+          "hint": "Pick a folder with your photos (subfolders are included)"
+        },
+        "feed": {
+          "label": "Online feed",
+          "hint": "A Flickr tag (for example sunset) or the address of a photo feed (RSS or Atom), such as a Flickr user or group feed. New photos are added every 10 minutes",
+          "placeholder": "sunset  or  https://…"
         },
         "size": {
           "label": "Photo size",
