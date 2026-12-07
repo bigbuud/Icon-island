@@ -16,7 +16,7 @@
     { a: '#e8dcc2', b: '#c9b38a', line: '90,60,20' }         // sand
   ];
 
-  let files = [], base = '', ver = '', sig = '', srcKey = '';
+  let files = [], base = '', ver = '', sig = '', srcKey = '', links = {}, hits = [];
   const thumbs = new Map(), loading = new Set(), failed = new Set(), queue = [];
   let active = 0, sprites = new Map(), spriteSize = 0, spriteFrame = -1, spriteScale = 0, spriteStyle = -1;
   let deck = [], parts = [], order = [], needSort = true;
@@ -395,6 +395,7 @@
 
     photos(m) {
       const nf = Array.isArray(m.files) ? m.files : [], nb = m.base || '', nv = String(m.ver || '');
+      links = m.links && typeof m.links === 'object' ? m.links : {};
       const s = nb + '|' + nv + '|' + nf.length + '|' + (nf[0] || '') + '|' + (nf[nf.length - 1] || '') + '|' + (nf[nf.length >> 1] || '');
       if (s === sig) return;
       const sk = (m.feed || '') + '|' + (m.folder || '') + '|' + nb + '|' + nv;
@@ -410,6 +411,21 @@
       thumbs.clear(); failed.clear(); loading.clear(); queue.length = 0; sprites = new Map();
       bgNextAt = 0;
       if (E) { for (const p of parts) respawn(p, E, true); }      // everything comes back with the new photos
+    },
+
+    // triple-click on the desktop (the host sends where): the photo under the cursor opens its web page,
+    // or - for a photo from your own folder - is shown in Explorer
+    tripleclick(m) {
+      for (let i = hits.length - 1; i >= 0; i--) {
+        const h = hits[i], dx = m.x - h.x, dy = m.y - h.y, c = Math.cos(-h.rot), s = Math.sin(-h.rot);
+        const lx = dx * c - dy * s, ly = dx * s + dy * c;
+        if (Math.abs(lx) > h.hw || Math.abs(ly) > h.hh) continue;
+        const u = h.url, wv = window.chrome && window.chrome.webview;
+        if (!wv || u.startsWith('demo:')) return;
+        if (base && u.startsWith(base)) wv.postMessage('reveal|' + u.slice(base.length).split('?')[0]);
+        else if (/^https:/i.test(u)) wv.postMessage('open|' + (links[u] || u));
+        return;
+      }
     },
 
     frame(ctx, t, dt, env) {
@@ -469,12 +485,14 @@
       }
 
       if (needSort) { order = parts.slice().sort((a, b) => a.z - b.z); needSort = false; }
+      hits.length = 0;
       for (const p of order) {
         if (!p.vis) continue; p.vis = false;
         const q = p.draw, c = Math.cos(q.rot) * S, s = Math.sin(q.rot) * S;
         ctx.setTransform(c, s, -s, c, q.px * S, q.py * S);
         ctx.globalAlpha = q.a;
         ctx.drawImage(q.sp.c, -q.sp.w * q.sc / 2, -q.sp.h * q.sc / 2, q.sp.w * q.sc, q.sp.h * q.sc);
+        if (q.a > 0.5) hits.push({ url: p.url, x: q.px, y: q.py, hw: q.sp.w * q.sc / 2, hh: q.sp.h * q.sc / 2, rot: q.rot });
       }
       ctx.globalAlpha = 1; ctx.setTransform(S, 0, 0, S, 0, 0);
       drawIslands(ctx, env);

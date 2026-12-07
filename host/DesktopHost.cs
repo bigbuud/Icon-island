@@ -297,9 +297,76 @@ static class Photos
     }
 
     // ---- online feed (Flickr or any photo RSS / Atom feed) ----
+    static Dictionary<string, object> feedLinks = new Dictionary<string, object>();   // photo address -> the page of that photo (opened by triple-clicking it)
+
     static string Build(string key, List<object> list)
     {
-        return Json.Stringify(Json.Obj("t", "photos", "base", "", "ver", "", "folder", "", "feed", key, "files", list));
+        var links = new Dictionary<string, object>();
+        lock (feedPool) { foreach (object o in list) { object l; if (o is string && feedLinks.TryGetValue((string)o, out l)) links[(string)o] = l; } }
+        return Json.Stringify(Json.Obj("t", "photos", "base", "", "ver", "", "folder", "", "feed", key, "files", list, "links", links));
+    }
+
+    static string NormImage(string u)
+    {
+        u = u.Trim();
+        if (!u.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !u.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return null;
+        string path = u;
+        int q = path.IndexOfAny(new char[] { '?', '#' });
+        if (q >= 0) path = path.Substring(0, q);
+        if (Array.IndexOf(Ext, Path.GetExtension(path).ToLowerInvariant()) < 0) return null;
+        return u.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? "https://" + u.Substring(7) : u;
+    }
+
+    // for every item of the feed: its photo address and the address of the page where that photo lives (Flickr: the photo page)
+    static Dictionary<string, object> ParseLinks(string body)
+    {
+        var res = new Dictionary<string, object>();
+        string text = WebUtility.HtmlDecode(body);
+        string[] pats = {
+            @"<media:content[^>]*?\burl=[""']([^""']+)[""']",
+            @"<enclosure[^>]*?\burl=[""']([^""']+)[""']",
+            @"<link[^>]*?rel=[""']enclosure[""'][^>]*?href=[""']([^""']+)[""']",
+            @"<img[^>]*?\bsrc=[""']([^""']+)[""']" };
+        foreach (string blk in Regex.Split(text, @"<(?:item|entry)[\s>]", RegexOptions.IgnoreCase))
+        {
+            string img = null;
+            foreach (string pat in pats)
+            {
+                Match mt = Regex.Match(blk, pat, RegexOptions.IgnoreCase);
+                if (mt.Success) { img = NormImage(mt.Groups[1].Value); if (img != null) break; }
+            }
+            if (img == null) continue;
+            string link = null;
+            Match m1 = Regex.Match(blk, @"<link>\s*(https?://[^<\s]+)\s*</link>", RegexOptions.IgnoreCase);
+            if (m1.Success) link = m1.Groups[1].Value;
+            else
+                foreach (Match lt in Regex.Matches(blk, @"<link\b[^>]*>", RegexOptions.IgnoreCase))
+                {
+                    string tag = lt.Value;
+                    Match h = Regex.Match(tag, @"\bhref=[""']([^""']+)[""']", RegexOptions.IgnoreCase), r = Regex.Match(tag, @"\brel=[""']([^""']+)[""']", RegexOptions.IgnoreCase);
+                    if (!h.Success || (r.Success && !r.Groups[1].Value.Equals("alternate", StringComparison.OrdinalIgnoreCase))) continue;
+                    link = h.Groups[1].Value; break;
+                }
+            if (link != null && link.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && link.Length < 500) res[img] = link;
+        }
+        return res;
+    }
+
+    // the folder a photo from the user's own folder lives in: path of a file inside it (null when it is not a photo in that folder)
+    public static string FolderFile(string escapedRel)
+    {
+        Load();
+        if (Dir.Length == 0 || !Directory.Exists(Dir)) return null;
+        try
+        {
+            string rel = Uri.UnescapeDataString(escapedRel).Replace('/', '\\');
+            string root = Path.GetFullPath(Dir).TrimEnd('\\') + "\\";
+            string full = Path.GetFullPath(Path.Combine(root, rel));
+            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) return null;
+            if (Array.IndexOf(Ext, Path.GetExtension(full).ToLowerInvariant()) < 0) return null;
+            return full;
+        }
+        catch { return null; }
     }
 
     public static string CachedFeed()
@@ -371,10 +438,12 @@ static class Photos
                     body = wc.DownloadString(url);
                 }
                 var list = ParseImages(body);
+                var links = ParseLinks(body);
                 Log.Write("Online photo feed read: " + list.Count + " photos from " + url);
                 lock (feedPool)
                 {
-                    if (feedKey != key) feedPool = new List<object>();
+                    if (feedKey != key) { feedPool = new List<object>(); feedLinks = new Dictionary<string, object>(); }
+                    foreach (var kv in links) feedLinks[kv.Key] = kv.Value;
                     var fresh = new List<object>();
                     foreach (object o in list) if (!feedPool.Contains(o)) fresh.Add(o);
                     feedPool.InsertRange(0, fresh);
@@ -1444,6 +1513,42 @@ class WallpaperForm : Form
 
     public void SetManualPause(bool v) { manualPause = v; PollForeground(); }
 
+    // ---- triple-click on a photo (Photo Sea): open its web page, or show the file of an own photo in Explorer ----
+    bool tripleHooked;
+    void HookTriple()
+    {
+        if (page == "photos.html") DesktopClicks.Start();
+        if (!tripleHooked) { tripleHooked = true; DesktopClicks.Triple += OnTriple; }
+    }
+    void OnTriple(Point pt)
+    {
+        if (shuttingDown || !IsHandleCreated || page != "photos.html" || !screen.Contains(pt)) return;
+        BeginInvoke(new Action(delegate
+        {
+            if (shuttingDown) return;
+            bool vis;
+            List<Native.RECT> rects = reader.Read(out vis);
+            if (rects != null && vis)
+                foreach (Native.RECT r in rects)
+                    if (pt.X >= r.Left && pt.X < r.Right && pt.Y >= r.Top && pt.Y < r.Bottom) return;   // that is an icon, not the wallpaper
+            Post("{\"t\":\"tripleclick\",\"x\":" + (pt.X - screen.X) + ",\"y\":" + (pt.Y - screen.Y) + "}");
+        }));
+    }
+    void OpenPhotoPage(string url)
+    {
+        Uri u;
+        if (url.Length > 1000 || !Uri.TryCreate(url, UriKind.Absolute, out u) || u.Scheme != Uri.UriSchemeHttps) return;
+        try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); Log.Write("Opened photo page: " + u.Host); }
+        catch (Exception ex) { Log.Write("Opening the photo page failed: " + ex.Message); }
+    }
+    void RevealPhoto(string rel)
+    {
+        string full = Photos.FolderFile(rel);
+        if (full == null) return;
+        try { Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + full + "\"") { UseShellExecute = true }); Log.Write("Showed photo in Explorer"); }
+        catch (Exception ex) { Log.Write("Showing the photo failed: " + ex.Message); }
+    }
+
     Action<string, string, string> snapshotDone;
     System.Windows.Forms.Timer snapshotTimeout;
     public void RequestSnapshot(Action<string, string, string> done)
@@ -1535,6 +1640,7 @@ class WallpaperForm : Form
     public void LoadPage(string newPage)
     {
         page = newPage;
+        if (newPage == "photos.html") DesktopClicks.Start(); else DesktopClicks.Stop();
         if (web.CoreWebView2 == null) return;
         try { web.CoreWebView2.Navigate(PageUrl); }
         catch (InvalidOperationException ex) { WebDead(ex); }
@@ -1569,6 +1675,8 @@ class WallpaperForm : Form
                 string msg = null;
                 try { msg = a.TryGetWebMessageAsString(); } catch { }
                 if (msg != null && msg.StartsWith("log|")) { Log.Write("page: " + msg.Substring(4)); return; }
+                if (msg != null && msg.StartsWith("open|")) { OpenPhotoPage(msg.Substring(5)); return; }
+                if (msg != null && msg.StartsWith("reveal|")) { RevealPhoto(msg.Substring(7)); return; }
                 if (msg != null && msg.StartsWith("snapshot|")) { OnSnapshot(msg); return; }
                 if (msg != null && msg.StartsWith("recprogress|")) { if (RecordProgress != null) RecordProgress(msg.Substring(12)); return; }
                 if (msg != null && msg.StartsWith("record|")) { OnRecord(msg); return; }
@@ -1577,6 +1685,7 @@ class WallpaperForm : Form
                 lastIcons = ""; lastPause = -1; PollIcons(); PollForeground();
             };
             core.Navigate(PageUrl);
+            HookTriple();
             iconTimer.Start();
             fgTimer.Start();
             Log.Write("WebView2 ready: " + core.Environment.BrowserVersionString);
@@ -1791,6 +1900,7 @@ class WallpaperForm : Form
         if (shuttingDown) return;
         shuttingDown = true;
         iconTimer.Stop(); fgTimer.Stop();
+        if (tripleHooked) { DesktopClicks.Triple -= OnTriple; tripleHooked = false; }
         reader.Dispose();
         IntPtr parent = parentHwnd;
         try { web.Dispose(); } catch { }
@@ -1876,6 +1986,65 @@ class IconReader : IDisposable
     public void Dispose() { Close(); }
 }
 
+// Triple-click on the empty desktop. The desktop's icon layer sits above the wallpaper window and takes every click,
+// so the host watches the mouse itself (only while the Photo Sea theme is active) and tells the page where it was clicked.
+static class DesktopClicks
+{
+    static IntPtr hook;
+    static Native.LowLevelMouseProc proc;
+    static int count;
+    static DateTime last = DateTime.MinValue;
+    static Point lastPt;
+    public static event Action<Point> Triple;
+
+    public static void Start()
+    {
+        if (hook != IntPtr.Zero) return;
+        proc = Callback;
+        hook = Native.SetWindowsHookEx(14 /* WH_MOUSE_LL */, proc, Native.GetModuleHandle(null), 0);
+        if (hook == IntPtr.Zero) Log.Write("Triple-click hook not installed");
+    }
+
+    public static void Stop()
+    {
+        if (hook == IntPtr.Zero) return;
+        Native.UnhookWindowsHookEx(hook);
+        hook = IntPtr.Zero; count = 0;
+    }
+
+    static string ClassOf(IntPtr h)
+    {
+        if (h == IntPtr.Zero) return "";
+        var sb = new StringBuilder(64);
+        Native.GetClassName(h, sb, 64);
+        return sb.ToString();
+    }
+
+    static IntPtr Callback(int code, IntPtr wParam, IntPtr lParam)
+    {
+        try
+        {
+            if (code >= 0 && wParam.ToInt64() == 0x0201 /* WM_LBUTTONDOWN */)
+            {
+                var ms = (Native.MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Native.MSLLHOOKSTRUCT));
+                var pt = new Point(ms.pt.X, ms.pt.Y);
+                DateTime now = DateTime.UtcNow;
+                bool near = Math.Abs(pt.X - lastPt.X) <= Native.GetSystemMetrics(36) && Math.Abs(pt.Y - lastPt.Y) <= Native.GetSystemMetrics(37);   // SM_CXDOUBLECLK / SM_CYDOUBLECLK
+                if (count > 0 && near && (now - last).TotalMilliseconds <= Native.GetDoubleClickTime()) count++; else count = 1;
+                last = now; lastPt = pt;
+                if (count >= 3)
+                {
+                    count = 0;
+                    IntPtr w = Native.WindowFromPoint(new Native.POINT { X = pt.X, Y = pt.Y });
+                    if (ClassOf(w) == "SysListView32" && ClassOf(Native.GetParent(w)) == "SHELLDLL_DefView" && Triple != null) Triple(pt);
+                }
+            }
+        }
+        catch { }
+        return Native.CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+    }
+}
+
 static class Native
 {
     public const int GWL_STYLE = -16, GWL_EXSTYLE = -20, WS_EX_LAYERED = 0x00080000;
@@ -1900,6 +2069,16 @@ static class Native
 
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] public struct MSLLHOOKSTRUCT { public POINT pt; public uint mouseData, flags, time; public UIntPtr extra; }
+    public delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr SetWindowsHookEx(int idHook, LowLevelMouseProc fn, IntPtr hMod, uint threadId);
+    [DllImport("user32.dll")] public static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")] public static extern IntPtr CallNextHookEx(IntPtr hook, int nCode, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);
+    [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string name);
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);

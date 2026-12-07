@@ -669,7 +669,7 @@
     },
     "photos": {
       "name": "Photo Sea",
-      "desc": "Your own photos as small polaroids drifting over the screen like a sea. Your icons are islands with clear water around them. Use one folder on your computer or an online feed such as Flickr",
+      "desc": "Your own photos as small polaroids drifting over the screen like a sea. Your icons are islands with clear water around them. Use one folder on your computer or an online feed such as Flickr. Triple-click a photo on the desktop to open its web page (or to show the file in Explorer)",
       "groups": [
         "Photos",
         "Background and sea",
