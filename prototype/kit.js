@@ -130,7 +130,11 @@ const IconIsland = (() => {
 
   function loop(now) {
     requestAnimationFrame(loop);
-    if (paused) return;
+    if (paused || document.hidden) {
+      lastNow = 0;
+      lastDraw = 0;
+      return;
+    }
     if (now - lastDraw < 31) return;                // ~30 fps
     lastDraw = now; frameN++;
     draw(now);
